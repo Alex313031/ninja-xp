@@ -46,7 +46,7 @@ jobs:
         run: |
           sudo apt update
           GXX_VER=$(apt-cache depends g++ | sed -n 's/.*Depends: g++-\([0-9][0-9]*\)$/\1/p' | head -n1)
-          sudo apt install -y build-essential "g++-${GXX_VER}-multilib" g++-aarch64-linux-gnu python3 re2c wget zip unzip
+          sudo apt install -y build-essential "g++-${GXX_VER}-multilib" g++-aarch64-linux-gnu python3 re2c wget zip unzip googletest
           [ -e /usr/include/asm ] || sudo ln -s x86_64-linux-gnu/asm /usr/include/asm
 
       - name: Download MinGW
@@ -68,6 +68,13 @@ jobs:
           echo "$HOME/x64/bin" >> "$GITHUB_PATH"
           echo "$HOME/i686/bin" >> "$GITHUB_PATH"
           echo "$HOME/arm64/bin" >> "$GITHUB_PATH"
+
+      - name: Run tests
+        # Native Linux ninja + ninja_test (GoogleTest sources come from the
+        # googletest package, /usr/src/googletest), then the unit tests and
+        # the misc/ output and jobserver tests. Runs before the release
+        # builds so a failing test stops the job before anything is zipped.
+        run: ./build.sh --test
 
       - name: Build for Linux/Windows
         # --all covers all six combos: Linux x64/x86/arm64 and Windows

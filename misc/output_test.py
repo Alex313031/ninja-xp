@@ -22,6 +22,15 @@ default_env.pop('CLICOLOR_FORCE', None)
 default_env['TERM'] = ''
 NINJA_PATH = os.path.abspath('./ninja')
 
+# ninja-xp prints this hello banner on stderr at startup. In the pty runs
+# below stderr is merged into the captured output, so drop the banner before
+# comparing against the expected (upstream) output.
+NINJA_BANNER = b'Ninja XP'
+
+def remove_banner(raw_output: bytes) -> bytes:
+  lines = raw_output.splitlines(True)
+  return b''.join(l for l in lines if l.rstrip(b'\r\n') != NINJA_BANNER)
+
 def remove_non_visible_lines(raw_output: bytes) -> str:
   # When running in a smart terminal, Ninja uses CR (\r) to
   # return the cursor to the start of the current line, prints
@@ -121,11 +130,13 @@ class BuildDir:
                 output = subprocess.check_output(['script', '-qfec', ninja_cmd, '/dev/null'],
                                                  cwd=self.d.name, env=env)
         except subprocess.CalledProcessError as err:
+            err.output = remove_banner(err.output)
             if print_err_output:
               sys.stdout.buffer.write(err.output)
             err.cooked_output = remove_non_visible_lines(err.output)
             raise err
 
+        output = remove_banner(output)
         if raw_output:
             return output.decode('utf-8')
         return remove_non_visible_lines(output)
@@ -277,15 +288,15 @@ build zoo: touch bar
                                                  cwd=d,
                                                  env=default_env,
                                                  stderr=subprocess.STDOUT,
-                                                 text=True
                                                  )
+                output = remove_banner(output).decode('utf-8')
 
                 self.assertEqual(
                     output.strip(),
                     "ninja: warning: build log version is too old; starting over"
                 )
             except subprocess.CalledProcessError as err:
-                self.fail("non-zero exit code with: " + err.output)
+                self.fail("non-zero exit code with: " + err.output.decode('utf-8'))
 
     def test_pr_2540(self)->None:
         py = sys.executable

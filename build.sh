@@ -20,7 +20,7 @@ die()  { yell "${RED}$* ${c0}"; exit 1; }
 try() { "$@" || die "${RED}Failed $*"; }
 
 SCRIPTNAME=$(basename "$0")
-SCRIPTVER="2.1.8"
+SCRIPTVER="2.1.9"
 
 export HERE=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
 
@@ -34,6 +34,7 @@ WANT_DEBUG=0
 WANT_I386=0
 WANT_ARM=0
 WANT_ALL=0
+WANT_TEST=0
 WANT_TARGET=""
 VFLAG=""
 
@@ -57,6 +58,10 @@ Options:
   -w, --win     Build Ninja for Windows
   --all         Build all 6 combos: Linux x64/x86/arm64 and Windows
                 x64/x86/arm64
+  -t, --test    Build a native Linux ninja + ninja_test and run the unit
+                tests and the misc/ output and jobserver tests. Needs the
+                GoogleTest sources: set GTEST_SOURCE_DIR, or install the
+                'googletest' package (--deps does) for /usr/src/googletest
   -d, --debug   Make a debug build
   -v, --verbose Verbose build output
 
@@ -89,7 +94,9 @@ install_deps() {
   local gxx_ver
   gxx_ver=$(apt-cache depends g++ | sed -n 's/.*Depends: g++-\([0-9][0-9]*\)$/\1/p' | head -n1)
   [ -n "$gxx_ver" ] || die "Could not determine the default g++ major version"
+  # googletest: the GoogleTest sources in /usr/src/googletest, for --test.
   $sudo apt-get install build-essential "g++-${gxx_ver}-multilib" python3 re2c zip unzip \
+        googletest \
         mingw-w64 mingw-w64-i686-dev mingw-w64-x86-64-dev mingw-w64-tools \
         g++-aarch64-linux-gnu \
       || die "Failed to install dependencies"
@@ -166,10 +173,37 @@ build_linux() {
   printf "${GRE}Done! Zip at ${CYA}${zipname}.zip ${c0}\n"
 }
 
+# Build a host-native ninja and ninja_test, then run the GoogleTest unit
+# tests and the Python end-to-end tests. Native only: the tests have to run on
+# the build host, so there is no cross/Windows variant of this.
+run_tests() {
+  # configure.py compiles GoogleTest from source (gtest-all.cc) into
+  # ninja_test, so it needs a source tree, not a prebuilt libgtest.
+  local gtest_dir="${GTEST_SOURCE_DIR:-/usr/src/googletest}"
+  [ -f "$gtest_dir/googletest/src/gtest-all.cc" ] || \
+    die "GoogleTest sources not found in $gtest_dir.\n       Install the 'googletest' package ($SCRIPTNAME --deps) or set GTEST_SOURCE_DIR\n       to a googletest checkout"
+  export CC=gcc CXX=g++ AR=ar LD=g++
+  local debug_flag=""
+  if [ "$WANT_DEBUG" == "1" ]; then debug_flag="--debug"; fi
+  printf "${GRE}Building native Ninja and ninja_test using GCC...${c0}\n"
+  try python3 configure.py --bootstrap --host=linux --platform=linux \
+      --gtest-source-dir="$gtest_dir" $debug_flag $VFLAG
+  try ./ninja -j"$JOB_COUNT" ninja_test
+  printf "${CYA}Running unit tests (ninja_test)...${c0}\n"
+  try ./ninja_test
+  # Both scripts drive ./ninja from the current directory.
+  printf "${CYA}Running output tests...${c0}\n"
+  try python3 misc/output_test.py
+  printf "${CYA}Running jobserver tests...${c0}\n"
+  try python3 misc/jobserver_test.py
+  printf "${GRE}All tests passed!${c0}\n"
+}
+
 clean_out() {
   printf "${YEL}Cleaning build artifacts...${c0}\n"
   rm -fv "${HERE}"/ninja_*.zip \
          "${HERE}"/ninja "${HERE}"/ninja.exe \
+         "${HERE}"/ninja_test \
          "${HERE}"/ninja_bootstrap \
          "${HERE}"/ninja_debug "${HERE}"/ninja_debug.exe
 }
@@ -284,6 +318,9 @@ while :; do
     --all)
         WANT_ALL=1
         ;;
+    -t|--test)
+        WANT_TEST=1
+        ;;
     -d|--debug)
         WANT_DEBUG=1
         ;;
@@ -314,6 +351,15 @@ done
 if [ "$WANT_ARM" == "1" ]; then
   [ "$WANT_I386" == "1" ] && die "Cannot specify both --i386 and --arm"
   [ "$WANT_ALL" == "1" ] && die "--all already builds both arm64 targets; drop --arm"
+fi
+
+# --test is its own mode: always a native build, so it takes no target/arch.
+if [ "$WANT_TEST" == "1" ]; then
+  if [ -n "$WANT_TARGET" ] || [ "$WANT_ALL$WANT_I386$WANT_ARM" != "000" ]; then
+    die "--test builds and tests a native Ninja; drop the target/arch flags"
+  fi
+  run_tests
+  exit 0
 fi
 
 # --all overrides individual target/arch selection and builds every combo.
