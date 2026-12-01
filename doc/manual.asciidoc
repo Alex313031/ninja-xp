@@ -1,6 +1,6 @@
 The Ninja build system
 ======================
-v1.13.2, Nov 2025
+v1.13.3, Dec 2026
 
 
 Introduction
