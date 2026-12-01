@@ -599,6 +599,98 @@ out3<TAB>in3
                 [1/3] [ -e input ] || touch input
                 '''))
 
+    def test_long_and_alias_flags(self):
+        plan = '''\
+            rule echo
+              command = echo $out
+              description = echo $out
+            build a: echo
+            build b: echo a
+            default b
+            '''
+        expected = '[1/2] echo a\n[2/2] echo b\n'
+        # Short and long spellings of each flag behave the same.
+        for flags in ('-n -v', '--dry-run --verbose',
+                      '-j 1 -n -v', '--jobs 1 -n -v', '--jobs=1 -n -v',
+                      '-k 0 -n -v', '--keep-going 0 -n -v',
+                      '--keep-going=0 -n -v',
+                      '-l 99 -n -v', '--load-cap 99 -n -v',
+                      '--load-cap=99.5 -n -v',
+                      '-w dupbuild=err -n -v', '--warn dupbuild=err -n -v',
+                      '--warn=dupbuild=err -n -v'):
+            self.assertEqual(run(plan, flags, pipe=True), expected, flags)
+        # -q / --quiet: no status lines (and no banner on stderr).
+        for flag in ('-q', '--quiet'):
+            self.assertEqual(run(plan, flag + ' 2>&1', pipe=True), 'a\nb\n')
+        # --debug / --tool take the same values as -d / -t.
+        self.assertEqual(run(plan, '--debug list 2>&1 | head -n1', pipe=True),
+                         run(plan, '-d list 2>&1 | head -n1', pipe=True))
+        for flags in ('-t targets all', '--tool targets all',
+                      '--tool=targets all'):
+            self.assertEqual(run(plan, flags, pipe=True),
+                             'a: echo\nb: echo\n', flags)
+        # -c is -C.
+        with BuildDir(plan) as b:
+            for flag in ('-C', '-c'):
+                self.assertEqual(
+                    b.run('{} {} -n -v'.format(flag, b.path), pipe=True),
+                    "ninja: Entering directory `{}'\n".format(b.path) + expected)
+
+    def test_rebuild_flag(self):
+        b = BuildDir('''\
+            rule regen
+              command = echo regen >> regen.count
+              generator = 1
+            rule cp
+              command = cp $in $out
+            rule keep
+              command = [ -e $out ] || touch $out
+              restat = 1
+            build build.ninja: regen
+            build mid: keep in
+            build out: cp mid
+            build other: cp in
+            default out
+            ''')
+        with b:
+            with open(os.path.join(b.path, 'in'), 'w'):
+                pass
+            self.assertEqual(b.run('-v', pipe=True), dedent('''\
+                [1/2] [ -e mid ] || touch mid
+                [2/2] cp mid out
+                '''))
+            self.assertEqual(b.run('-v', pipe=True), 'ninja: no work to do.\n')
+            # -b and --rebuild rerun the up-to-date closure of the requested
+            # targets; the unchanged restat output does not prune 'out', and
+            # 'other' is not part of the request.
+            for flag in ('-b', '--rebuild'):
+                self.assertEqual(b.run('-v ' + flag, pipe=True), dedent('''\
+                    [1/2] [ -e mid ] || touch mid
+                    [2/2] cp mid out
+                    '''))
+            self.assertEqual(b.run('-v -b mid', pipe=True), dedent('''\
+                [1/1] [ -e mid ] || touch mid
+                '''))
+            # Explanations go to stderr; keep only those lines.
+            self.assertEqual(
+                b.run('-b -d explain mid 2>&1 >/dev/null | grep explain',
+                      pipe=True),
+                'ninja explain: mid forced by -b / --rebuild\n')
+            # Dry run lists everything without running it.
+            self.assertEqual(b.run('-b -n -v', pipe=True), dedent('''\
+                [1/2] [ -e mid ] || touch mid
+                [2/2] cp mid out
+                '''))
+            # None of the above forced the automatic manifest regeneration...
+            self.assertFalse(os.path.exists(os.path.join(b.path, 'regen.count')))
+            # ...but asking for the manifest explicitly does, exactly once.
+            self.assertEqual(b.run('-v -b build.ninja', pipe=True), dedent('''\
+                [1/1] echo regen >> regen.count
+                '''))
+            with open(os.path.join(b.path, 'regen.count')) as f:
+                self.assertEqual(f.read(), 'regen\n')
+            self.assertEqual(b.run('-v', pipe=True), 'ninja: no work to do.\n')
+
     def test_issue_2586(self):
         """This shouldn't hang"""
         plan = '''rule echo

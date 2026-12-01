@@ -612,6 +612,7 @@ Builder::Builder(State* state, const BuildConfig& config, BuildLog* build_log,
       explanations_(g_explaining ? new Explanations() : nullptr),
       scan_(state, build_log, deps_log, disk_interface,
             &config_.depfile_parser_options, explanations_.get()) {
+  scan_.set_force_rebuild(config_.force_rebuild);
   lock_file_path_ = ".ninja_lock";
   string build_dir = state_->bindings_.LookupVariable("builddir");
   if (!build_dir.empty())

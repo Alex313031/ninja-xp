@@ -231,22 +231,29 @@ void Usage(const BuildConfig& config) {
 "if targets are unspecified, builds the 'default' target (see manual).\n"
 "\n"
 "options:\n"
-"  --version      print ninja version (\"%s\")\n"
-"  -v, --verbose  show all command lines while building\n"
-"  --quiet        don't show progress status, just command output\n"
+"  --version              print ninja version (\"%s\")\n"
+"  -v, --verbose          show all command lines while building\n"
+"  -q, --quiet            don't show progress status, just command output\n"
 "\n"
-"  -C DIR   change to DIR before doing anything else\n"
-"  -f FILE  specify input build file [default=build.ninja]\n"
+"  -C DIR, -c DIR         change to DIR before doing anything else\n"
+"  -f FILE                specify input build file [default=build.ninja]\n"
 "\n"
-"  -j N     run N jobs in parallel (0 means infinity) [default=%d on this system]\n"
-"  -k N     keep going until N jobs fail (0 means infinity) [default=1]\n"
-"  -l N     do not start new jobs if the load average is greater than N\n"
-"  -n       dry run (don't run commands but act like they succeeded)\n"
+"  -j N, --jobs N         run N jobs in parallel (0 means infinity)\n"
+"                         [default=%d on this system]\n"
+"  -k N, --keep-going N   keep going until N jobs fail (0 means infinity)\n"
+"                         [default=1]\n"
+"  -l N, --load-cap N     do not start new jobs if the load average is greater\n"
+"                         than N\n"
+"  -n, --dry-run          dry run (don't run commands but act like they\n"
+"                         succeeded)\n"
+"  -b, --rebuild          rebuild the targets and everything they depend on,\n"
+"                         even if up to date\n"
 "\n"
-"  -d MODE  enable debugging (use '-d list' to list modes)\n"
-"  -t TOOL  run a subtool (use '-t list' to list subtools)\n"
-"    terminates toplevel options; further flags are passed to the tool\n"
-"  -w FLAG  adjust warnings (use '-w list' to list warnings)\n",
+"  -d MODE, --debug MODE  enable debugging (use '-d list' to list modes)\n"
+"  -t TOOL, --tool TOOL   run a subtool (use '-t list' to list subtools)\n"
+"                         terminates toplevel options; further flags are passed\n"
+"                         to the tool\n"
+"  -w FLAG, --warn FLAG   adjust warnings (use '-w list' to list warnings)\n",
           kNinjaVersion, config.parallelism);
 }
 
@@ -278,13 +285,26 @@ bool NinjaMain::RebuildManifest(const char* input_file, string* err,
   if (!node)
     return false;
 
-  Builder builder(&state_, config_, &build_log_, &deps_log_, &disk_interface_,
-                  status, start_time_millis_);
+  // -b / --rebuild only applies to the targets being built, never to this
+  // automatic manifest regeneration: a forced manifest would be dirty again on
+  // every cycle and regenerate until kCycleLimit.  (Asking for the manifest
+  // explicitly, e.g. `ninja -b build.ninja`, still forces it in RunBuild.)
+  BuildConfig manifest_config = config_;
+  manifest_config.force_rebuild = false;
+
+  Builder builder(&state_, manifest_config, &build_log_, &deps_log_,
+                  &disk_interface_, status, start_time_millis_);
   if (!builder.AddTarget(node, err))
     return false;
 
-  if (builder.AlreadyUpToDate())
+  if (builder.AlreadyUpToDate()) {
+    // The scan above left the manifest's edges marked as visited and clean.
+    // Forget that, so the forced scan in RunBuild looks at them afresh instead
+    // of reusing this unforced verdict.
+    if (config_.force_rebuild)
+      state_.Reset();
     return false;  // Not an error, but we didn't rebuild.
+  }
 
   if (builder.Build(err) != ExitSuccess)
     return false;
@@ -1690,19 +1710,27 @@ int ReadFlags(int* argc, char*** argv,
               Options* options, BuildConfig* config) {
   DeferGuessParallelism deferGuessParallelism(config);
 
-  enum { OPT_VERSION = 1, OPT_QUIET = 2 };
+  enum { OPT_VERSION = 1 };
   const option kLongOptions[] = {
     { "help", no_argument, NULL, 'h' },
     { "version", no_argument, NULL, OPT_VERSION },
     { "verbose", no_argument, NULL, 'v' },
-    { "quiet", no_argument, NULL, OPT_QUIET },
+    { "quiet", no_argument, NULL, 'q' },
+    { "rebuild", no_argument, NULL, 'b' },
+    { "jobs", required_argument, NULL, 'j' },
+    { "keep-going", required_argument, NULL, 'k' },
+    { "load-cap", required_argument, NULL, 'l' },
+    { "dry-run", no_argument, NULL, 'n' },
+    { "debug", required_argument, NULL, 'd' },
+    { "tool", required_argument, NULL, 't' },
+    { "warn", required_argument, NULL, 'w' },
     { NULL, 0, NULL, 0 }
   };
 
   int opt;
   bool print_hello = true;
   while (!options->tool &&
-         (opt = getopt_long(*argc, *argv, "d:f:j:k:l:nt:vw:C:h", kLongOptions,
+         (opt = getopt_long(*argc, *argv, "d:f:j:k:l:nqt:vw:bc:C:h", kLongOptions,
                             NULL)) != -1) {
     switch (opt) {
       case 'd':
@@ -1751,6 +1779,9 @@ int ReadFlags(int* argc, char*** argv,
         config->dry_run = true;
         config->disable_jobserver_client = true;
         break;
+      case 'b':
+        config->force_rebuild = true;
+        break;
       case 't':
         options->tool = ChooseTool(optarg);
         if (!options->tool)
@@ -1759,7 +1790,7 @@ int ReadFlags(int* argc, char*** argv,
       case 'v':
         config->verbosity = BuildConfig::VERBOSE;
         break;
-      case OPT_QUIET:
+      case 'q':
         config->verbosity = BuildConfig::NO_STATUS_UPDATE;
         print_hello = false;
         break;
@@ -1767,6 +1798,7 @@ int ReadFlags(int* argc, char*** argv,
         if (!WarningEnable(optarg, options))
           return 1;
         break;
+      case 'c':
       case 'C':
         options->working_dir = optarg;
         break;
@@ -1790,7 +1822,7 @@ int ReadFlags(int* argc, char*** argv,
 
   if (print_hello) {
     // Hello banner on stderr so it never pollutes command stdout (e.g. the JSON
-    // from `ninja -t compdb`); --quiet suppresses it via print_hello above.
+    // from `ninja -t compdb`); -q / --quiet suppresses it via print_hello above.
     fprintf(stderr, "%s\n", kNinjaProductName);
   }
   return -1;

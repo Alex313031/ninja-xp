@@ -21,6 +21,9 @@
   if [ -n "${opt_args[-C]}" ];
   then
     eval dir="${opt_args[-C]}"
+  elif [ -n "${opt_args[-c]}" ];
+  then
+    eval dir="${opt_args[-c]}"
   fi
   file="build.ninja"
   if [ -n "${opt_args[-f]}" ];
@@ -62,14 +65,16 @@
 _arguments \
   '(- *)'{-h,--help}'[Show help]' \
   '(- *)--version[Print ninja version]' \
-  '-C+[Change to directory before doing anything else]:directories:_directories' \
+  '(-C -c)'{-C+,-c+}'[Change to directory before doing anything else]:directories:_directories' \
   '-f+[Specify input build file (default=build.ninja)]:files:_files' \
-  '-j+[Run N jobs in parallel (default=number of CPUs available)]:number of jobs' \
-  '-l+[Do not start new jobs if the load average is greater than N]:number of jobs' \
-  '-k+[Keep going until N jobs fail (default=1)]:number of jobs' \
-  '-n[Dry run (do not run commands but act like they succeeded)]' \
-  '(-v --verbose --quiet)'{-v,--verbose}'[Show all command lines while building]' \
-  "(-v --verbose --quiet)--quiet[Don't show progress status, just command output]" \
-  '-d+[Enable debugging (use -d list to list modes)]:modes:_ninja-modes' \
-  '-t+[Run a subtool (use -t list to list subtools)]:tools:_ninja-tools' \
+  '(-j --jobs)'{-j+,--jobs=}'[Run N jobs in parallel (default=number of CPUs available)]:number of jobs' \
+  '(-l --load-cap)'{-l+,--load-cap=}'[Do not start new jobs if the load average is greater than N]:load average' \
+  '(-k --keep-going)'{-k+,--keep-going=}'[Keep going until N jobs fail (default=1)]:number of jobs' \
+  '(-n --dry-run)'{-n,--dry-run}'[Dry run (do not run commands but act like they succeeded)]' \
+  '(-b --rebuild)'{-b,--rebuild}'[Rebuild the targets and everything they depend on, even if up to date]' \
+  '(-v --verbose -q --quiet)'{-v,--verbose}'[Show all command lines while building]' \
+  '(-v --verbose -q --quiet)'{-q,--quiet}"[Don't show progress status, just command output]" \
+  '(-d --debug)'{-d+,--debug=}'[Enable debugging (use -d list to list modes)]:modes:_ninja-modes' \
+  '(-t --tool)'{-t+,--tool=}'[Run a subtool (use -t list to list subtools)]:tools:_ninja-tools' \
+  '(-w --warn)'{-w+,--warn=}'[Adjust warnings (use -w list to list warnings)]:warning flag' \
   '*::targets:_ninja-targets'

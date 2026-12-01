@@ -187,6 +187,24 @@ match those of Make; e.g `ninja -C build -j 20` changes into the
 Ninja defaults to running commands in parallel anyway, so typically
 you don't need to pass `-j`.)
 
+Most flags also have a long spelling: `-j`/`--jobs`, `-k`/`--keep-going`,
+`-l`/`--load-cap`, `-n`/`--dry-run`, `-d`/`--debug`, `-t`/`--tool`,
+`-w`/`--warn`, `-v`/`--verbose` and `-q`/`--quiet`; `-c` is accepted as a
+lower case alias of `-C`.  Long flags that take a value accept it either
+as the next argument or after an equals sign, e.g. `--jobs 8` or
+`--jobs=8`.
+
+`ninja -b` (or `ninja --rebuild`) forces a rebuild, like `make -B` (note
+the lower case): every command needed for the requested targets is considered out of date and
+is run again, regardless of timestamps or the build log.  This covers the
+targets themselves and everything they transitively depend on, so
+`ninja -b foo.o` re-runs only the commands that `foo.o` needs while a
+plain `ninja -b` re-runs the whole default build.  Unlike
+`ninja -t clean`, no files are removed first.  The automatic
+regeneration of the build file itself is not forced, unless the build
+file is named explicitly as a target (e.g. `ninja -b build.ninja`).
+`ninja -b -n -v` lists every command of a build without running any.
+
 
 GNU Jobserver support
 ~~~~~~~~~~~~~~~~~~~~~

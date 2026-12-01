@@ -37,16 +37,15 @@ _ninja_target() {
     fi
 
     if [[ "$cur" == "--"* ]]; then
-        # there is currently only one argument that takes --
-	COMPREPLY=($(compgen -P '--' -W 'version' -- "${cur:2}"))
+	COMPREPLY=($(compgen -P '--' -W 'help version verbose quiet rebuild jobs keep-going load-cap dry-run debug tool warn' -- "${cur:2}"))
     else
 	dir="."
 	line=$(echo ${COMP_LINE} | cut -d" " -f 2-)
         # filter out all non relevant arguments but keep C for dirs
-	while getopts :C:f:j:l:k:nvd:t: opt $line; do
+	while getopts :C:c:f:j:l:k:nqvbd:t:w: opt $line; do
 	    case $opt in
                 # eval for tilde expansion
-		C) eval dir="$OPTARG" ;;
+		C|c) eval dir="$OPTARG" ;;
 	    esac
 	done;
 	targets_command="eval ninja -C \"${dir}\" -t targets all 2>/dev/null | cut -d: -f1"

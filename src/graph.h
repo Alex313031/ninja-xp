@@ -364,6 +364,11 @@ struct DependencyScan {
     return dep_loader_.deps_log();
   }
 
+  /// When set, every non-phony edge visited is considered dirty regardless of
+  /// timestamps and the build log (-b / --rebuild).
+  bool force_rebuild() const { return force_rebuild_; }
+  void set_force_rebuild(bool force) { force_rebuild_ = force; }
+
   /// Load a dyndep file from the given node's path and update the
   /// build graph with the new information.  One overload accepts
   /// a caller-owned 'DyndepFile' object in which to store the
@@ -388,6 +393,7 @@ struct DependencyScan {
   ImplicitDepLoader dep_loader_;
   DyndepLoader dyndep_loader_;
   OptionalExplanations explanations_;
+  bool force_rebuild_ = false;
 };
 
 // Implements a less comparison for edges by priority, where highest

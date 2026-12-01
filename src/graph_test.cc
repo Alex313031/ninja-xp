@@ -1141,3 +1141,36 @@ TEST_F(GraphTest, EdgeQueuePriority) {
 }
 
 
+
+// -b / --rebuild: an up-to-date command edge is dirty anyway; phony edges are
+// only dirty through their inputs.
+TEST_F(GraphTest, ForceRebuild) {
+  ASSERT_NO_FATAL_FAILURE(AssertParse(&state_,
+"build mid: cat in\n"
+"build out: cat mid\n"
+"build alias: phony out\n"
+"build empty: phony\n"));
+  fs_.Create("in", "");
+  fs_.Create("mid", "");
+  fs_.Create("out", "");
+  fs_.Create("empty", "");
+
+  string err;
+  EXPECT_TRUE(scan_.RecomputeDirty(GetNode("alias"), NULL, &err));
+  ASSERT_EQ("", err);
+  EXPECT_FALSE(GetNode("mid")->dirty());
+  EXPECT_FALSE(GetNode("out")->dirty());
+  EXPECT_FALSE(GetNode("alias")->dirty());
+
+  state_.Reset();
+  scan_.set_force_rebuild(true);
+  EXPECT_TRUE(scan_.RecomputeDirty(GetNode("alias"), NULL, &err));
+  EXPECT_TRUE(scan_.RecomputeDirty(GetNode("empty"), NULL, &err));
+  ASSERT_EQ("", err);
+  EXPECT_FALSE(GetNode("in")->dirty());
+  EXPECT_TRUE(GetNode("mid")->dirty());
+  EXPECT_TRUE(GetNode("out")->dirty());
+  EXPECT_TRUE(GetNode("alias")->dirty());
+  EXPECT_FALSE(GetNode("empty")->dirty());
+  EXPECT_TRUE(GetNode("empty")->in_edge()->outputs_ready());
+}

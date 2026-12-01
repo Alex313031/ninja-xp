@@ -183,6 +183,9 @@ struct BuildConfig {
   };
   Verbosity verbosity = NORMAL;
   bool dry_run = false;
+  /// -b / --rebuild: consider every command in the requested targets'
+  /// transitive closure out of date, like `make -B`.
+  bool force_rebuild = false;
   int parallelism = 1;
   bool disable_jobserver_client = false;
   int failures_allowed = 1;

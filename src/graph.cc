@@ -264,6 +264,18 @@ bool DependencyScan::VerifyDAG(Node* node, vector<Node*>* stack, string* err) {
 
 bool DependencyScan::RecomputeOutputsDirty(Edge* edge, Node* most_recent_input,
                                            bool* outputs_dirty, string* err) {
+  // -b / --rebuild: every real command is out of date.  Phony edges run
+  // nothing, so they keep their normal handling below and only become dirty
+  // through their inputs.  Doing this here (rather than in the caller) also
+  // covers Plan::CleanNode(), so a forced edge is never dropped from the plan
+  // when a restat input turns out to be unchanged.
+  if (force_rebuild_ && !edge->is_phony()) {
+    explanations_.Record(edge->outputs_[0], "%s forced by -b / --rebuild",
+                         edge->outputs_[0]->path().c_str());
+    *outputs_dirty = true;
+    return true;
+  }
+
   string command = edge->EvaluateCommand(/*incl_rsp_file=*/true);
   for (vector<Node*>::iterator o = edge->outputs_.begin();
        o != edge->outputs_.end(); ++o) {

@@ -1990,6 +1990,53 @@ TEST_F(BuildWithLogTest, GeneratedPlainDepfileMtime) {
   EXPECT_TRUE(builder_.AlreadyUpToDate());
 }
 
+// -b / --rebuild: everything in the target's closure runs even though it is
+// all up to date, and a restat rule leaving its output untouched must not
+// prune the forced downstream edges from the plan.
+TEST_F(BuildWithLogTest, ForceRebuildIgnoresUpToDateAndRestat) {
+  ASSERT_NO_FATAL_FAILURE(AssertParse(&state_,
+"rule true\n"
+"  command = true\n"
+"  restat = 1\n"
+"build out1: true in\n"
+"build out2: cat out1\n"
+"build alias: phony out2\n"
+"build out3: cat alias\n"
+"build unrelated: cat in\n"));
+
+  fs_.Create("in", "");
+  fs_.Tick();
+  fs_.Create("out1", "");
+  fs_.Create("out2", "");
+  fs_.Create("out3", "");
+  fs_.Create("unrelated", "");
+
+  BuildConfig config = MakeConfig();
+  config.force_rebuild = true;
+
+  // Twice: the second run has build log entries for every output, so without
+  // the flag it would be a guaranteed no-op.
+  for (int i = 0; i < 2; ++i) {
+    Builder builder(&state_, config, &build_log_, NULL, &fs_, &status_, 0);
+    builder.command_runner_.reset(&command_runner_);
+    string err;
+    EXPECT_TRUE(builder.AddTarget("out3", &err));
+    ASSERT_EQ("", err);
+    EXPECT_FALSE(builder.AlreadyUpToDate());
+    EXPECT_EQ(builder.Build(&err), ExitSuccess);
+    ASSERT_EQ("", err);
+    builder.command_runner_.release();
+    // out1, out2, out3 -- but not "unrelated", which was not asked for.
+    ASSERT_EQ(3u, command_runner_.commands_ran_.size());
+    EXPECT_EQ("true", command_runner_.commands_ran_[0]);
+    EXPECT_EQ("cat out1 > out2", command_runner_.commands_ran_[1]);
+    EXPECT_EQ("cat alias > out3", command_runner_.commands_ran_[2]);
+    command_runner_.commands_ran_.clear();
+    state_.Reset();
+    fs_.Tick();
+  }
+}
+
 struct BuildDryRun : public BuildWithLogTest {
   BuildDryRun() {
     config_.dry_run = true;
