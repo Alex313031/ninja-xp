@@ -20,7 +20,7 @@ die()  { yell "${RED}$* ${c0}"; exit 1; }
 try() { "$@" || die "${RED}Failed $*"; }
 
 SCRIPTNAME=$(basename "$0")
-SCRIPTVER="2.1.9"
+SCRIPTVER="2.2.0"
 
 export HERE=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
 
@@ -121,7 +121,7 @@ build_linux() {
   # the arch flags, via set_final_env below. So a 64-bit host needs only
   # g++-multilib's 32-bit libs (or the aarch64 cross toolchain), not a matching
   # runtime.
-  local arch="" mflag="-m64" arch_label="x64" cross=""
+  local arch="_x64" mflag="-m64" arch_label="x64" cross=""
   if [ "$WANT_I386" == "1" ]; then
     arch="_i386"
     mflag="-m32"
