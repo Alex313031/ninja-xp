@@ -40,7 +40,7 @@
 // ---------------------------------------------------------------------------
 #define NINJA_VERSION_MAJOR 1
 #define NINJA_VERSION_MINOR 13
-#define NINJA_VERSION_PATCH 3
+#define NINJA_VERSION_PATCH 4
 #define NINJA_VERSION_TWEAK 0
 
 /// The version number of the current Ninja release, as a string.  This will

@@ -20,7 +20,7 @@
 
 using namespace std;
 
-const char* kNinjaVersion = "1.13.3";
+const char* kNinjaVersion = "1.13.4";
 const char* kNinjaProductName = "Ninja XP";
 
 void ParseVersion(const string& version, int* major, int* minor) {
