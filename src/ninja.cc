@@ -1803,11 +1803,18 @@ int ReadFlags(int* argc, char*** argv,
         options->working_dir = optarg;
         break;
       case OPT_VERSION: {
-        printf("%s %s\n", kNinjaProductName, kNinjaVersion);
+        // stdout must be the bare version number and nothing else: CMake,
+        // Meson, GN & co. parse `ninja --version` and reject anything that
+        // doesn't start with digits (CMake: "detected version of Ninja (Ninja
+        // XP 1.13.3) is less than ... 1.3"). The product name and host OS go
+        // to stderr, where such tools don't look.
+        printf("%s\n", kNinjaVersion);
+        fflush(stdout);
+        fprintf(stderr, "%s\n", kNinjaProductName);
         // On Windows, also report the host OS version (empty elsewhere).
         string os_version = OperatingSystemVersion();
         if (!os_version.empty())
-          printf("Running on %s\n", os_version.c_str());
+          fprintf(stderr, "Running on %s\n", os_version.c_str());
         return 0;
       }
       case 'h':
