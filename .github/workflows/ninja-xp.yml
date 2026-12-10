@@ -10,8 +10,8 @@ concurrency:
   cancel-in-progress: true
 
 # Least privilege: only checkout needs the token. Artifact upload uses the
-# runtime token, not GITHUB_TOKEN scopes. Widen to contents:write only if this
-# workflow later publishes releases.
+# runtime token, not GITHUB_TOKEN scopes. The publish job alone widens this to
+# contents:write, to roll the ci-build prerelease.
 permissions:
   contents: read
 
@@ -93,3 +93,70 @@ jobs:
           name: ninja-xp_${{ env.SHA_SHORT}}
           path: ninja_*.zip
           if-no-files-found: error
+
+  # Roll the ci-build prerelease, so the newest successful build of the default
+  # branch is always downloadable from a constant URL
+  # (.../releases/download/ci-build/ninja_win32.zip and so on) without digging
+  # through the Actions tab. One release and one lower-case ci-build tag,
+  # deleted and recreated each time so the tag always points at the commit its
+  # assets were built from.
+  #
+  # Nothing here runs on push, so ci-build moves when someone dispatches a
+  # build, and can lag the branch. Pull request runs and dispatches from other
+  # branches still build and upload the artifact, but do not publish.
+  publish:
+    name: Publish ci-build
+    needs: build
+    if: ${{ success() && github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # For git log, which goes into the release notes.
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # The artifact holds the zips with their final names, so what gets
+      # published is byte-for-byte what the build job produced.
+      - name: Download Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: ninja-xp_*
+          merge-multiple: true
+
+      - name: Check Release Files
+        run: |
+          ls -la dist
+          ls dist/ninja_*.zip > /dev/null \
+            || { echo "::error::No ninja_*.zip in the build job's artifact"; exit 1; }
+
+      - name: Roll ci-build Prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Header, then the full commit message.
+          {
+            echo "Automated build of Ninja XP at commit ${{ github.sha }}"
+            echo
+            echo "Built with MinGW (Windows) and GCC (Linux) by build.sh --all. The"
+            echo "Windows x86/x64 zips run on Windows XP and up, the Windows arm64 zip"
+            echo "on Windows 10 and up; the Linux zips need glibc 2.35 or newer."
+            echo
+            echo "A prerelease, and rolling: this tag is deleted and recreated by"
+            echo "every successful CI build of ${{ github.ref_name }}, so treat it as the"
+            echo "current state of the tree, not as a version. For official releases,"
+            echo "see the version-tagged releases on this page."
+            echo
+            echo "----"
+            git log -1 --format='%B'
+          } > release-notes.md
+          # Delete the old release and its tag, then recreate at this commit so
+          # the tag always points at what the assets were built from.
+          gh release delete ci-build --cleanup-tag --yes || true
+          gh release create ci-build dist/ninja_*.zip \
+            --target "${{ github.sha }}" \
+            --title "CI Build (latest)" \
+            --prerelease \
+            --notes-file release-notes.md
